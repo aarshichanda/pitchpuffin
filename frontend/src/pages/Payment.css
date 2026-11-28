@@ -1,0 +1,172 @@
+/* Payment page - separate file - English only */
+.pp-pay-wrap {
+  max-width: 640px;
+  margin: 40px auto 60px;
+  padding: 0 20px 40px;
+  font-family: "Inter", "Segoe UI", sans-serif;
+  color: #17243a;
+  background: #fffaf5;
+  min-height: 100vh;
+}
+.pp-pay-wrap h1 {
+  font-size: 32px;
+  letter-spacing: -1px;
+  margin: 0;
+  line-height: 1.1;
+}
+.pp-pay-wrap h2 {
+  font-size: 26px;
+  margin: 0 0 8px;
+}
+.pp-pay-eyebrow {
+  color: #ff694f;
+  font-weight: 800;
+  font-size: 12px;
+  letter-spacing: 2px;
+  margin: 0 0 8px;
+}
+.pp-pay-sub {
+  color: #666;
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 10px 0 20px;
+}
+.pp-pay-plans {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.pp-pay-plan {
+  background: #fff;
+  border: 1.5px solid #eee;
+  border-radius: 14px;
+  padding: 16px 14px;
+  cursor: pointer;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: inherit;
+  color: #17243a;
+  transition: border-color 0.15s, background 0.15s;
+}
+.pp-pay-plan:hover {
+  border-color: #ffb3a3;
+}
+.pp-pay-plan.active {
+  border-color: #ff694f;
+  background: #fff0eb;
+}
+.pp-pay-plan b {
+  font-size: 14px;
+  line-height: 1.3;
+}
+.pp-pay-plan span {
+  font-weight: 800;
+  font-size: 16px;
+}
+.pp-pay-card {
+  background: #fff;
+  border: 1px solid #eee;
+  border-radius: 18px;
+  padding: 26px;
+  box-shadow: 0 8px 30px rgba(23, 36, 58, 0.06);
+}
+.pp-pay-price {
+  font-size: 36px;
+  font-weight: 800;
+  letter-spacing: -1px;
+  line-height: 1.1;
+}
+.pp-pay-note {
+  color: #666;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 8px 0 16px;
+}
+.pp-pay-features {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.pp-pay-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 14px;
+  width: 100%;
+}
+.pp-pay-label input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 1.5px solid #e8e0d8;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 400;
+  font-family: inherit;
+  color: #17243a;
+  background: #fff;
+  outline: none;
+}
+.pp-pay-label input:focus {
+  border-color: #ff694f;
+}
+.pp-pay-label input::placeholder {
+  color: #aaa;
+}
+.pp-pay-btn {
+  background: #ff694f;
+  color: #fff;
+  border: 0;
+  width: 100%;
+  padding: 14px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 15px;
+  cursor: pointer;
+  font-family: inherit;
+  margin-top: 6px;
+}
+.pp-pay-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.pp-pay-back {
+  background: #fff;
+  border: 1px solid #eee;
+  width: 100%;
+  padding: 12px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+  font-family: inherit;
+  margin-top: 10px;
+  color: #17243a;
+}
+.pp-pay-secure {
+  text-align: center;
+  color: #888;
+  font-size: 12px;
+  margin: 12px 0 0;
+}
+@media (max-width: 560px) {
+  .pp-pay-plans {
+    grid-template-columns: 1fr;
+  }
+  .pp-pay-card {
+    padding: 20px;
+  }
+  .pp-pay-price {
+    font-size: 30px;
+  }
+}

@@ -1,0 +1,126 @@
+/* PitchPuffin Chatbot */
+.pp-chatbot {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 9999;
+}
+
+.pp-chat-fab {
+  background: #111111;
+  color: #ffffff;
+  border: none;
+  padding: 14px 22px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.pp-chat-window {
+  width: 340px;
+  height: 480px;
+  background: #ffffff;
+  border-radius: 16px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.pp-chat-header {
+  background: #111111;
+  color: #ffffff;
+  padding: 14px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 700;
+}
+
+.pp-chat-header button {
+  background: transparent;
+  color: #ffffff;
+  border: 1px solid #ffffff;
+  border-radius: 50%;
+  width: 26px;
+  height: 26px;
+  cursor: pointer;
+}
+
+.pp-chat-body {
+  flex: 1;
+  padding: 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #f7f7f7;
+}
+
+.pp-msg {
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.4;
+  max-width: 85%;
+}
+
+.pp-msg.bot {
+  background: #ffffff;
+  align-self: flex-start;
+  border: 1px solid #e5e5e5;
+}
+
+.pp-msg.user {
+  background: #111111;
+  color: #ffffff;
+  align-self: flex-end;
+}
+
+.pp-chat-quick {
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+  overflow-x: auto;
+  background: #ffffff;
+}
+
+.pp-chat-quick button {
+  white-space: nowrap;
+  background: #f0f0f0;
+  border: 1px solid #dddddd;
+  border-radius: 999px;
+  padding: 6px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pp-chat-input {
+  display: flex;
+  gap: 8px;
+  padding: 10px;
+  background: #ffffff;
+  border-top: 1px solid #eeeeee;
+}
+
+.pp-chat-input input {
+  flex: 1;
+  padding: 10px;
+  border: 1px solid #dddddd;
+  border-radius: 999px;
+  outline: none;
+}
+
+.pp-chat-input button {
+  background: #111111;
+  color: #ffffff;
+  border: none;
+  padding: 10px 16px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+/* Puffin FAB - stylish */
+.pp-puffin-fab { background: transparent; border: none; cursor: pointer; position: relative; padding: 0; }
+.pp-puffin-fab img { width: 90px; height: 90px; object-fit: contain; filter: drop-shadow(0 8px 16px rgba(0,0,0,0.3)); transition: transform 0.2s; }
+.pp-puffin-fab:hover img { transform: scale(1.1) rotate(-3deg); }
+.pp-puffin-bubble { position: absolute; bottom: 80px; right: 0; background: #111111; color: #ffffff; padding: 8px 12px; border-radius: 999px; font-size: 12px; white-space: nowrap;} 
