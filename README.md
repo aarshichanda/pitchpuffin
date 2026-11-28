@@ -77,7 +77,7 @@ pitchpuffin/
 ### 1. Get the source
 
 ```bash
-git clone <your-repo-url>
+git clone (https://github.com/aarshichanda/pitchpuffin)
 cd pitchpuffin
 ```
 
@@ -150,7 +150,7 @@ git init
 git add .
 git commit -m "Add PitchPuffin"
 git branch -M main
-git remote add origin <your-repo-url>
+git remote add origin (https://github.com/aarshichanda/pitchpuffin)
 git push -u origin main
 ```
 
