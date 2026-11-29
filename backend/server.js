@@ -8,11 +8,7 @@ import pkg from "pg";
 import crypto from "crypto";
 import multer from "multer";
 import { v2 as cloudinary } from "cloudinary";
-const { Pool, types } = pkg;
-
-// pg parses TIMESTAMP WITHOUT TIME ZONE columns using local time, but Neon stores UTC.
-// Override to return the raw string — the frontend appends "Z" to treat it as UTC.
-types.setTypeParser(1114, (val) => val);
+const { Pool } = pkg;
 
 dotenv.config();
 
@@ -53,8 +49,8 @@ function uploadBufferToCloudinary(buffer, originalName) {
 }
 const app = express();
 app.use(cors());
-app.use(express.json({ limit: "25mb" }));
-app.use(express.urlencoded({ limit: "25mb", extended: true }));
+app.use(express.json({ limit: "10mb" }));
+app.use(express.urlencoded({ limit: "10mb", extended: true }));
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
 
@@ -85,14 +81,10 @@ const auth = (req, res, next) => {
 };
 
 function getTransporter() {
-  return nodemailer.createTransport({ host: "smtp.gmail.com", port: 587, secure: false, requireTLS: true, auth: { user: process.env.EMAIL_USER, pass: (process.env.EMAIL_PASS || "").replace(/\s/g, "") }, connectionTimeout: 60000, greetingTimeout: 30000, socketTimeout: 60000 });
+  // Gmail App Password in Render is often pasted with spaces - "abcd efgh ijkl mnop" fails, must strip spaces
+  const pass = (process.env.EMAIL_PASS || "").replace(/\s+/g, "");
+  return nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, pool: true, maxConnections: 1, auth: { user: process.env.EMAIL_USER, pass: (process.env.EMAIL_PASS || "").replace(/\s/g, "") }, connectionTimeout: 60000, greetingTimeout: 30000, socketTimeout: 60000 });
 }
-
-// Verify SMTP on startup so you know immediately if credentials are wrong
-getTransporter().verify((err) => {
-  if (err) console.error("⚠️  SMTP verify failed:", err.message);
-  else console.log("✅ SMTP ready – emails will send");
-});
 
 app.post("/api/signup", async (req, res) => {
   const { name, email, password } = req.body;
@@ -115,18 +107,7 @@ app.post("/api/login", async (req, res) => {
 });
 
 app.post("/api/request-proposal", auth, async (req, res) => {
-  const body = req.body || {};
-  const { yourName, yourEmail, clientName, projectTitle, projectDetails, budget, timeline, proposalNeededBy, projectTimeline, proposalSize, theme, tone } = body;
-  let ownDocs = body.ownDocs;
-  let clientDocs = body.clientDocs;
-  let ownDocsUrls = body.ownDocsUrls;
-  let clientDocsUrls = body.clientDocsUrls;
-  // FormData sends ownDocs as string names or single values - normalize to arrays
-  const toArray = (v) => { if (!v) return []; if (Array.isArray(v)) return v; try { const p = JSON.parse(v); if (Array.isArray(p)) return p; } catch {} return [v]; };
-  ownDocs = toArray(ownDocs);
-  clientDocs = toArray(clientDocs);
-  ownDocsUrls = toArray(ownDocsUrls);
-  clientDocsUrls = toArray(clientDocsUrls);
+  const { yourName, yourEmail, clientName, projectTitle, projectDetails, budget, timeline, proposalNeededBy, projectTimeline, proposalSize, theme, tone, ownDocs, clientDocs, ownDocsUrls, clientDocsUrls } = req.body;
   const proposalDeadline = proposalNeededBy || timeline || "";
   const clientTimeline = projectTimeline || timeline || "";
   try {
@@ -143,7 +124,7 @@ app.post("/api/request-proposal", auth, async (req, res) => {
       await t.sendMail({ from: `"PitchPuffin" <${process.env.EMAIL_USER}>`, to: emailToUse, subject: "Request Received - We Will Send Your Proposal PDF Soon", text: `Hi ${yourName},\n\nWe received your proposal request for ${clientName} - ${projectTitle}.\n\nWe will email your professional PDF proposal by ${proposalDeadline}. Project Timeline for your client: ${clientTimeline}.\n\nThanks,\nPitchPuffin` });
     } catch (e) { console.error("Confirmation email failed:", e.message); }
     res.json({ ...r.rows[0], msg: "Proposal Submitted. We will send your PDF soon." });
-  } catch (e) { console.error("Request-proposal failed:", e.message, e.stack); res.status(500).json({ msg: "Request failed - " + e.message }); }
+  } catch (e) { console.error(e.message); res.status(500).json({ msg: "Request failed" }); }
 });
 
 // Upload files to Cloudinary
@@ -243,7 +224,19 @@ app.post("/api/admin/send-proposal-pdf", auth, async (req, res) => {
     const attachments = cleanBase64 ? [{ filename: pdfFileName || "Proposal.pdf", content: Buffer.from(cleanBase64, "base64") }] : [];
     const toEmail = clientEmail || p.youremail;
     const t = getTransporter();
-    await t.sendMail({ from: `"PitchPuffin" <${process.env.EMAIL_USER}>`, to: toEmail, subject: `Your Proposal PDF - ${p.projecttitle} for ${p.clientname}`, attachments, text: `Hi ${p.yourname},\n\nYour professional proposal for ${p.clientname} - ${p.projecttitle} is ready.\n\nBudget: ${p.budget}\nProject Timeline: ${p.projecttimeline || p.timeline}\n\nPlease find your proposal PDF attached.\n\nThanks,\nPitchPuffin` });
+    let sent = false;
+    let lastErr = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        await t.sendMail({ from: `"PitchPuffin" <${process.env.EMAIL_USER}>`, to: toEmail, subject: `Your Proposal PDF - ${p.projecttitle} for ${p.clientname}`, attachments, text: `Hi ${p.yourname},\n\nYour professional proposal for ${p.clientname} - ${p.projecttitle} is ready.\n\nBudget: ${p.budget}\nProject Timeline: ${p.projecttimeline || p.timeline}\n\nPlease find your proposal PDF attached.\n\nThanks,\nPitchPuffin` });
+        sent = true;
+        break;
+      } catch (e) {
+        lastErr = e;
+        if (attempt < 3) await new Promise(r => setTimeout(r, 3000));
+      }
+    }
+    if (!sent) throw lastErr;
     await pool.query("UPDATE proposal_requests SET status='SENT', updated_at=NOW() WHERE id=$1", [requestId]);
     res.json({ msg: "PDF proposal email sent" });
   } catch (e) { console.error("Send PDF failed:", e.message); res.status(500).json({ msg: "Email failed - " + e.message }); }
