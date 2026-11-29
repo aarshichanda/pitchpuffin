@@ -85,7 +85,7 @@ const auth = (req, res, next) => {
 };
 
 function getTransporter() {
-  return nodemailer.createTransport({ host: "smtp.gmail.com", port: 587, secure: false, auth: { user: process.env.EMAIL_USER, pass: (process.env.EMAIL_PASS || "").replace(/\s/g, "") }, connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 20000 });
+  return nodemailer.createTransport({ host: "smtp.gmail.com", port: 587, secure: false, requireTLS: true, auth: { user: process.env.EMAIL_USER, pass: (process.env.EMAIL_PASS || "").replace(/\s/g, "") }, connectionTimeout: 60000, greetingTimeout: 30000, socketTimeout: 60000 });
 }
 
 // Verify SMTP on startup so you know immediately if credentials are wrong
