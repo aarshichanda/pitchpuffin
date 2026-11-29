@@ -62,6 +62,8 @@
 .pp-d-detail { display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 1.6; background: #fffaf5; padding: 12px; border-radius: 10px; }
 .pp-d-note { background: #e8f5e9; padding: 10px; border-radius: 8px; }
 .pp-d-revbtn { background: #101c2e; color: #fff; border: 0; padding: 10px 16px; border-radius: 999px; font-weight: 700; cursor: pointer; width: fit-content; }
+.pp-d-delbtn { background: #fff0f0; color: #c0392b; border: 1.5px solid #f5c6c6; padding: 8px 16px; border-radius: 999px; font-weight: 700; cursor: pointer; width: fit-content; font-size: 13px; }
+.pp-d-delbtn:hover { background: #c0392b; color: #fff; border-color: #c0392b; }
 .pp-d-revbox { display: flex; flex-direction: column; gap: 8px; }
 .pp-d-revbox textarea { width: 100%; border: 1.5px solid #ddd; border-radius: 10px; padding: 10px; font-size: 13px; }
 .pp-d-revbox button { padding: 9px 14px; border-radius: 999px; border: 1px solid #ddd; background: #fff; font-weight: 700; cursor: pointer; width: fit-content; }

@@ -34,6 +34,13 @@ export default function Dashboard() {
   useEffect(() => { if (!token()) { navigate("/login"); return; } load(); }, []);
 
   const logout = () => { localStorage.removeItem("token"); localStorage.removeItem("userName"); localStorage.removeItem("userEmail"); localStorage.removeItem("userId"); navigate("/"); };
+  const deleteRequest = async (id, title) => {
+    if (!window.confirm(`Delete "${title || "this request"}"? This cannot be undone.`)) return;
+    const res = await fetch(`${api}/api/my-requests/${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${token()}` } });
+    if (!res.ok) return alert("Delete failed - please try again.");
+    setOpenId(null);
+    await load();
+  };
   const sendRevision = async (requestId) => {
     const msg = (revText[requestId] || "").trim();
     if (!msg) return alert("Please write what needs to be changed.");
@@ -76,6 +83,7 @@ export default function Dashboard() {
               <p>Size: {r.proposalsize || "-"} | Theme: {r.theme || "-"} | Tone: {r.tone || "-"}</p>
               {r.status === "SENT" || r.status === "DELIVERED" ? <p className="pp-d-note">The PDF has been sent by Admin - please check your email. To request changes, send a revision below.</p> : null}
               {revFor === r.id ? (<div className="pp-d-revbox"><textarea rows={3} value={revText[r.id] || ""} onChange={(e) => setRevText((p) => ({ ...p, [r.id]: e.target.value }))} placeholder="What needs to be changed? For example: price change, add a slide, colour change..." /><button type="button" onClick={() => sendRevision(r.id)}>Send Revision →</button><button type="button" onClick={() => setRevFor(null)}>Cancel</button></div>) : (<button type="button" className="pp-d-revbtn" onClick={() => setRevFor(r.id)}>Request a Revision</button>)}
+              <button type="button" className="pp-d-delbtn" onClick={() => deleteRequest(r.id, r.projecttitle)}>Delete Request</button>
               <ReviewBox requestId={r.id} />
             </div></td></tr>)}
           </>
