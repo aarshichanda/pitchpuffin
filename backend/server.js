@@ -49,8 +49,8 @@ function uploadBufferToCloudinary(buffer, originalName) {
 }
 const app = express();
 app.use(cors());
-app.use(express.json({ limit: "10mb" }));
-app.use(express.urlencoded({ limit: "10mb", extended: true }));
+app.use(express.json({ limit: "25mb" }));
+app.use(express.urlencoded({ limit: "25mb", extended: true }));
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
 
@@ -81,7 +81,7 @@ const auth = (req, res, next) => {
 };
 
 function getTransporter() {
-  return nodemailer.createTransport({ service: "gmail", auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS } });
+  return nodemailer.createTransport({ host: "smtp.gmail.com", port: 587, secure: false, auth: { user: process.env.EMAIL_USER, pass: (process.env.EMAIL_PASS || "").replace(/\s/g, "") }, connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000 });
 }
 
 app.post("/api/signup", async (req, res) => {
@@ -105,7 +105,18 @@ app.post("/api/login", async (req, res) => {
 });
 
 app.post("/api/request-proposal", auth, async (req, res) => {
-  const { yourName, yourEmail, clientName, projectTitle, projectDetails, budget, timeline, proposalNeededBy, projectTimeline, proposalSize, theme, tone, ownDocs, clientDocs, ownDocsUrls, clientDocsUrls } = req.body;
+  const body = req.body || {};
+  const { yourName, yourEmail, clientName, projectTitle, projectDetails, budget, timeline, proposalNeededBy, projectTimeline, proposalSize, theme, tone } = body;
+  let ownDocs = body.ownDocs;
+  let clientDocs = body.clientDocs;
+  let ownDocsUrls = body.ownDocsUrls;
+  let clientDocsUrls = body.clientDocsUrls;
+  // FormData sends ownDocs as string names or single values - normalize to arrays
+  const toArray = (v) => { if (!v) return []; if (Array.isArray(v)) return v; try { const p = JSON.parse(v); if (Array.isArray(p)) return p; } catch {} return [v]; };
+  ownDocs = toArray(ownDocs);
+  clientDocs = toArray(clientDocs);
+  ownDocsUrls = toArray(ownDocsUrls);
+  clientDocsUrls = toArray(clientDocsUrls);
   const proposalDeadline = proposalNeededBy || timeline || "";
   const clientTimeline = projectTimeline || timeline || "";
   try {
@@ -212,14 +223,17 @@ app.delete("/api/my-requests/:id", auth, async (req, res) => {
 });
 
 app.post("/api/admin/send-proposal-pdf", auth, async (req, res) => {
-  const { requestId, pdfFileName, pdfBase64 } = req.body;
+  const { requestId, pdfFileName, pdfBase64, clientEmail } = req.body;
   const r = await pool.query("SELECT * FROM proposal_requests WHERE id=$1", [requestId]);
   if (!r.rows[0]) return res.status(404).json({ msg: "Request not found" });
   const p = r.rows[0];
   try {
-    const attachments = pdfBase64 ? [{ filename: pdfFileName || "Proposal.pdf", content: Buffer.from(pdfBase64, "base64") }] : [];
+    let cleanBase64 = pdfBase64 || "";
+    if (cleanBase64.includes(",")) cleanBase64 = cleanBase64.split(",").pop();
+    const attachments = cleanBase64 ? [{ filename: pdfFileName || "Proposal.pdf", content: Buffer.from(cleanBase64, "base64") }] : [];
+    const toEmail = clientEmail || p.youremail;
     const t = getTransporter();
-    await t.sendMail({ from: `"PitchPuffin" <${process.env.EMAIL_USER}>`, to: p.youremail, subject: `Your Proposal PDF - ${p.projecttitle} for ${p.clientname}`, attachments, text: `Hi ${p.yourname},\n\nYour professional proposal for ${p.clientname} - ${p.projecttitle} is ready.\n\nBudget: ${p.budget}\nProject Timeline: ${p.projecttimeline || p.timeline}\n\nPlease find your proposal PDF attached.\n\nThanks,\nPitchPuffin` });
+    await t.sendMail({ from: `"PitchPuffin" <${process.env.EMAIL_USER}>`, to: toEmail, subject: `Your Proposal PDF - ${p.projecttitle} for ${p.clientname}`, attachments, text: `Hi ${p.yourname},\n\nYour professional proposal for ${p.clientname} - ${p.projecttitle} is ready.\n\nBudget: ${p.budget}\nProject Timeline: ${p.projecttimeline || p.timeline}\n\nPlease find your proposal PDF attached.\n\nThanks,\nPitchPuffin` });
     await pool.query("UPDATE proposal_requests SET status='SENT', updated_at=NOW() WHERE id=$1", [requestId]);
     res.json({ msg: "PDF proposal email sent" });
   } catch (e) { console.error("Send PDF failed:", e.message); res.status(500).json({ msg: "Email failed - " + e.message }); }
