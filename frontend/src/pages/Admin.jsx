@@ -108,18 +108,10 @@ export default function Admin() {
   if (!d) return "-";
   const now = Date.now();
   const raw = String(d);
+  // Neon DB returns timestamps without timezone (they are UTC). Treat no-tz as UTC by appending Z.
   const hasTz = raw.endsWith("Z") || raw.includes("+");
-  let diff;
-  if (hasTz) {
-    diff = now - new Date(raw).getTime();
-  } else {
-    const asUtc = new Date(raw.replace(" ", "T") + "Z").getTime();
-    const asIst = new Date(raw.replace(" ", "T") + "+05:30").getTime();
-    const diffUtc = now - asUtc;
-    const diffIst = now - asIst;
-    const candidates = [diffUtc, diffIst].filter((v) => v >= 0 && v < 1000 * 60 * 60 * 24 * 365);
-    diff = candidates.length ? Math.min(...candidates) : diffUtc;
-  }
+  const normalized = hasTz ? raw : raw.replace(" ", "T") + "Z";
+  const diff = now - new Date(normalized).getTime();
   if (diff < 0) return "Just now";
   const mins = Math.floor(diff / 60000);
   if (mins < 1) return "Just now";
@@ -128,7 +120,7 @@ export default function Admin() {
   if (h < 24) return h + " hours ago";
   return Math.floor(h / 24) + " days ago";
 };
-  const fmtDate = (d) => { if (!d) return "-"; const raw = String(d); const hasTz = raw.endsWith("Z") || raw.includes("+"); const parsed = hasTz ? new Date(raw) : new Date(raw.replace(" ", "T") + "+05:30"); return parsed.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }); };
+  const fmtDate = (d) => { if (!d) return "-"; const raw = String(d); const hasTz = raw.endsWith("Z") || raw.includes("+"); const normalized = hasTz ? raw : raw.replace(" ", "T") + "Z"; return new Date(normalized).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }); };
 
   const pendingList = requests.filter((r) => r.status === "PENDING");
   const progressList = requests.filter((r) => r.status === "IN_PROGRESS" || r.status === "IN PROGRESS");

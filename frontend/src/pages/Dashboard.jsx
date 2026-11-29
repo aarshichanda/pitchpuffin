@@ -48,7 +48,7 @@ export default function Dashboard() {
   const sent = requests.filter((r) => r.status === "SENT").length;
   const delivered = requests.filter((r) => r.status === "DELIVERED").length;
   const revCount = revisions.filter((x) => x.status === "RECEIVED").length;
-  const fmtDate = (d) => d ? new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "-";
+  const fmtDate = (d) => { if (!d) return "-"; const raw = String(d); const hasTz = raw.endsWith("Z") || raw.includes("+"); const normalized = hasTz ? raw : raw.replace(" ", "T") + "Z"; return new Date(normalized).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }); };
   const statusLabel = (s) => s === "IN_PROGRESS" || s === "IN PROGRESS" ? "In Progress" : s === "SENT" ? "PDF Sent" : s.charAt(0) + s.slice(1).toLowerCase();
   const statusClass = (s) => s === "PENDING" ? "pp-d-badge-pending" : s === "IN_PROGRESS" || s === "IN PROGRESS" ? "pp-d-badge-progress" : s === "SENT" ? "pp-d-badge-sent" : s === "DELIVERED" ? "pp-d-badge-delivered" : "pp-d-badge-pending";
 

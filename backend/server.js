@@ -8,7 +8,11 @@ import pkg from "pg";
 import crypto from "crypto";
 import multer from "multer";
 import { v2 as cloudinary } from "cloudinary";
-const { Pool } = pkg;
+const { Pool, types } = pkg;
+
+// pg parses TIMESTAMP WITHOUT TIME ZONE columns using local time, but Neon stores UTC.
+// Override to return the raw string — the frontend appends "Z" to treat it as UTC.
+types.setTypeParser(1114, (val) => val);
 
 dotenv.config();
 
@@ -81,8 +85,14 @@ const auth = (req, res, next) => {
 };
 
 function getTransporter() {
-  return nodemailer.createTransport({ host: "smtp.gmail.com", port: 587, secure: false, auth: { user: process.env.EMAIL_USER, pass: (process.env.EMAIL_PASS || "").replace(/\s/g, "") }, connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000 });
+  return nodemailer.createTransport({ host: "smtp.gmail.com", port: 587, secure: false, auth: { user: process.env.EMAIL_USER, pass: (process.env.EMAIL_PASS || "").replace(/\s/g, "") }, connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 20000 });
 }
+
+// Verify SMTP on startup so you know immediately if credentials are wrong
+getTransporter().verify((err) => {
+  if (err) console.error("⚠️  SMTP verify failed:", err.message);
+  else console.log("✅ SMTP ready – emails will send");
+});
 
 app.post("/api/signup", async (req, res) => {
   const { name, email, password } = req.body;
