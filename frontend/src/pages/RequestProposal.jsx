@@ -84,8 +84,21 @@ export default function RequestProposal() {
         reader.onerror = () => resolve({ name: file.name, type: file.type, data: "" });
         reader.readAsDataURL(file);
       });
-      const ownDocsData = await Promise.all(ownFiles.map(toBase64));
-      const clientDocsData = await Promise.all(clientFiles.map(toBase64));
+      // Upload to Cloudinary first - get URLs, DB keeps only URLs
+      const uploadFiles = async (files) => {
+        if (!files.length) return { names: [], urls: [] };
+        try {
+          const fd = new FormData();
+          files.forEach(f => fd.append("files", f));
+          const up = await fetch(`${apiUrl}/api/upload`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: fd });
+          if (up.ok) { const d = await up.json(); return { names: (d.files||[]).map(x=>x.name), urls: (d.files||[]).map(x=>x.url) }; }
+        } catch {}
+        return { names: files.map(f=>f.name), urls: [] };
+      };
+      const ownUp = await uploadFiles(ownFiles);
+      const clientUp = await uploadFiles(clientFiles);
+      const ownDocsData = [];
+      const clientDocsData = [];
       console.log("SUBMIT PAYLOAD:", { ...form, ownDocs: ownFiles.map((f) => f.name), clientDocs: clientFiles.map((f) => f.name) });
       console.log("API URL:", `${apiUrl}/api/request-proposal`);
       const response = await fetch(`${apiUrl}/api/request-proposal`, {
@@ -96,10 +109,12 @@ export default function RequestProposal() {
         },
         body: JSON.stringify({
           ...form,
-          ownDocs: ownFiles.map((file) => file.name),
-          clientDocs: clientFiles.map((file) => file.name),
+          ownDocs: ownUp.names,
+          clientDocs: clientUp.names,
           ownDocsFiles: ownDocsData,
+          ownDocsUrls: ownUp.urls,
           clientDocsFiles: clientDocsData,
+          clientDocsUrls: clientUp.urls,
         }),
       });
 

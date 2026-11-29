@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import "./Admin.css";
 import penguin from "../assets/penguin.png";
@@ -45,7 +45,8 @@ export default function Admin() {
       if (Array.isArray(data)) setFilesMap((p) => ({ ...p, [requestId]: data }));
     } catch { setFilesMap((p) => ({ ...p, [requestId]: [] })); }
   };
-  const downloadFile = async (fileId, filename) => {
+  const downloadFile = async (fileId, filename, fileUrl) => {
+    if (fileUrl) { window.open(fileUrl, "_blank"); return; }
     try {
       const res = await fetch(`${api}/api/admin/files/download/${fileId}`, { headers: { Authorization: `Bearer ${token()}` } });
       if (res.status === 401) { navigate("/login"); return; }
@@ -104,13 +105,30 @@ export default function Admin() {
     return "LOW";
   };
   const timeAgo = (d) => {
-    const diff = Date.now() - new Date(d).getTime();
-    const h = Math.floor(diff / 3600000);
-    if (h < 1) return "Just now";
-    if (h < 24) return `${h} hours ago`;
-    return `${Math.floor(h / 24)} days ago`;
-  };
-  const fmtDate = (d) => d ? new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "-";
+  if (!d) return "-";
+  const now = Date.now();
+  const raw = String(d);
+  const hasTz = raw.endsWith("Z") || raw.includes("+");
+  let diff;
+  if (hasTz) {
+    diff = now - new Date(raw).getTime();
+  } else {
+    const asUtc = new Date(raw.replace(" ", "T") + "Z").getTime();
+    const asIst = new Date(raw.replace(" ", "T") + "+05:30").getTime();
+    const diffUtc = now - asUtc;
+    const diffIst = now - asIst;
+    const candidates = [diffUtc, diffIst].filter((v) => v >= 0 && v < 1000 * 60 * 60 * 24 * 365);
+    diff = candidates.length ? Math.min(...candidates) : diffUtc;
+  }
+  if (diff < 0) return "Just now";
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "Just now";
+  if (mins < 60) return mins + " min ago";
+  const h = Math.floor(diff / 3600000);
+  if (h < 24) return h + " hours ago";
+  return Math.floor(h / 24) + " days ago";
+};
+  const fmtDate = (d) => { if (!d) return "-"; const raw = String(d); const hasTz = raw.endsWith("Z") || raw.includes("+"); const parsed = hasTz ? new Date(raw) : new Date(raw.replace(" ", "T") + "+05:30"); return parsed.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }); };
 
   const pendingList = requests.filter((r) => r.status === "PENDING");
   const progressList = requests.filter((r) => r.status === "IN_PROGRESS" || r.status === "IN PROGRESS");
@@ -142,7 +160,6 @@ export default function Admin() {
 
   return (
     <div className="pp-admin2">
-      {/* LEFT SIDEBAR */}
       <aside className="pp-sidebar">
         <div className="pp-side-logo" onClick={() => navigate("/")}><img src={penguin} alt="PitchPuffin" /><div><b>pitch<span>puffin</span></b><em>Admin</em></div></div>
         <nav className="pp-side-nav">
@@ -157,7 +174,6 @@ export default function Admin() {
         <div className="pp-side-workspace"><b>👑 Admin Workspace</b><p>Manage requests, proposals and client revisions efficiently.</p></div>
       </aside>
 
-      {/* MAIN */}
       <div className="pp-admin2-main">
         <header className="pp-admin2-top">
           <div className="pp-admin2-search"><span>🔍</span><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search project, client or email..." /></div>
@@ -166,7 +182,6 @@ export default function Admin() {
         </header>
 
         <main className="pp-admin2-wrap">
-          {/* SIDEBAR CLICK - ONLY THAT SECTION IS SHOWN, OTHERS ARE HIDDEN */}
           {side !== "DASHBOARD" && (
             <div className="pp-admin2-head"><div><h1>{side === "ALL" ? "All Projects" : side === "NEEDS" ? "Needs Attention" : side === "PROGRESS" ? "In Progress" : side === "REVISIONS" ? "Revisions" : side === "SENT" ? "Sent" : "Delivered"}</h1><p>{side === "ALL" ? "All projects - open any project to work on it." : side === "NEEDS" ? "Check these first - they are pending." : side === "PROGRESS" ? "Work is in progress on these." : side === "REVISIONS" ? "The client requested changes." : side === "SENT" ? "These have been sent." : "These have been delivered - Sent File."}</p></div><button type="button" className="pp-open" onClick={() => setSide("DASHBOARD")}>← Back to Dashboard</button></div>
           )}
@@ -174,7 +189,6 @@ export default function Admin() {
           <>
           <div className="pp-admin2-head"><div><h1>Dashboard Overview</h1><p>Track requests, manage ongoing projects and stay on top of revisions.</p></div><div className="pp-today">📅 Today, {new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}</div></div>
 
-          {/* STATS - 6 cards */}
           <div className="pp-stats2">
             <div><span className="pp-stat-ico">▤</span><div><b>{requests.length}</b><p>Total Projects</p></div></div>
             <div className="pp-stat-red"><span className="pp-stat-ico">!</span><div><b>{pendingList.length}</b><p>Needs Attention</p></div></div>
@@ -184,13 +198,12 @@ export default function Admin() {
             <div className="pp-stat-green"><span className="pp-stat-ico">✓</span><div><b>{deliveredList.length}</b><p>Delivered</p></div></div>
           </div>
 
-          {/* NEEDS ATTENTION + PROJECT FLOW - only on Dashboard */}
           {side === "DASHBOARD" && (
           <div className="pp-two-col">
             <section className="pp-card2">
               <div className="pp-card2-head"><h2>❗ Needs Attention</h2><button type="button" onClick={() => setSide("NEEDS")}>View All →</button></div>
               {needsAttention.length === 0 ? <p className="pp-empty2">No pending requests. All clear.</p> : needsAttention.map((r) => (
-                <div key={r.id} className="pp-need-row"><div><b>{r.projecttitle}</b><p>👤 {r.clientname}</p></div><span className={`pp-badge pp-badge-${r.status}`}>{r.status === "PENDING" ? "Pending" : "Revision"}</span><span className="pp-time">{timeAgo(r.date)}</span><button type="button" onClick={() => setOpenId(openId === r.id ? null : r.id)}>Open →</button></div>
+                <div key={r.id} className="pp-need-row"><div><b>{r.projecttitle}</b><p>👤 {r.clientname}</p></div><span className={`pp-badge pp-badge-${r.status}`}>{r.status === "PENDING" ? "Pending" : "Revision"}</span><span className="pp-time">{timeAgo(r.updated_at || r.date)}</span><button type="button" onClick={() => setOpenId(openId === r.id ? null : r.id)}>Open →</button></div>
               ))}
             </section>
             <section className="pp-card2">
@@ -205,7 +218,6 @@ export default function Admin() {
             </section>
           </div>
           )}
-          {/* REVISIONS SECTION - only on Dashboard, shown when a revision arrives */}
           {side === "DASHBOARD" && revisionList.length > 0 && (
             <section className="pp-card2 pp-rev-section">
               <div className="pp-card2-head"><h2>💬 Revisions Received ({revisionList.length})</h2></div>
@@ -217,7 +229,6 @@ export default function Admin() {
 
           </>
           )}
-          {/* TABLE - All Projects on Dashboard, only that section on sidebar */}
           <section className="pp-card2">
             <div className="pp-card2-head"><h2>{side === "DASHBOARD" ? "▤ All Projects" : side === "ALL" ? "▤ All Projects" : side === "NEEDS" ? "❗ Needs Attention" : side === "PROGRESS" ? "↻ In Progress" : side === "REVISIONS" ? "💬 Revisions" : side === "SENT" ? "➤ Sent" : "✓ Delivered"}</h2><span className="pp-count-pill">{tableList.length} projects</span></div>
             <div className="pp-table-filters">
@@ -230,14 +241,14 @@ export default function Admin() {
                 <thead><tr><th>Project / Client</th><th>Budget</th><th>Deadline</th><th>Status</th><th>Priority</th><th>Updated</th><th>Actions</th></tr></thead>
                 <tbody>
                   {tableList.length === 0 ? <tr><td colSpan="7" className="pp-empty2">No projects in this filter.</td></tr> : tableList.map((r) => (
-                    <>
+                    <Fragment key={r.id}>
                       <tr key={r.id}>
                         <td><b>{r.projecttitle}</b><p>👤 {r.clientname}</p></td>
                         <td>{r.budget ? `₹${r.budget}` : "-"}</td>
                         <td>{fmtDate(r.proposalneededby)}</td>
                         <td><span className={`pp-badge pp-badge-${r.status}`}>{r.status === "IN_PROGRESS" || r.status === "IN PROGRESS" ? "In Progress" : r.status.charAt(0) + r.status.slice(1).toLowerCase()}</span></td>
                         <td><span className={`pp-badge pp-prio2 pp-prio2-${getPriority(r)}`}>{getPriority(r).charAt(0) + getPriority(r).slice(1).toLowerCase()}</span></td>
-                        <td>{timeAgo(r.date)}</td>
+                        <td>{timeAgo(r.updated_at || r.date)}</td>
                         <td><button type="button" className="pp-open" onClick={() => { setOpenId(openId === r.id ? null : r.id); if (openId !== r.id) loadFiles(r.id); }}>Open →</button></td>
                       </tr>
                       {openId === r.id && (
@@ -246,7 +257,9 @@ export default function Admin() {
                             <p><b>Details:</b> {r.projectdetails}</p>
                             <p>From: {r.yourname} ({r.youremail}) | Size: {r.proposalsize || "-"} | Theme: {r.theme || "-"} | Tone: {r.tone || "-"}</p>
                             <div className="pp-detail-docs"><b>Client Docs:</b> <span>Your Business: {r.owndocs || "None"} | Client: {r.clientdocs || "None"}</span>
-                              {filesMap[r.id] && (filesMap[r.id].length === 0 ? <em>No file bytes saved - old request, only file name was saved. File will come from a new request.</em> : <ul>{filesMap[r.id].map((f) => (<li key={f.id}>{f.filename} <button type="button" onClick={() => downloadFile(f.id, f.filename)}>Download</button></li>))}</ul>)}
+                              {r.owndocs_urls ? (<div style={{ marginTop: "6px" }}>Your Business Files: {r.owndocs_urls.split(", ").filter(Boolean).map((url, i) => (<a key={i} href={url.trim()} target="_blank" rel="noreferrer" style={{ color: "#2563EB", marginRight: "10px" }}>View File {i + 1}</a>))}</div>) : null}
+                              {r.clientdocs_urls ? (<div style={{ marginTop: "4px" }}>Client Files: {r.clientdocs_urls.split(", ").filter(Boolean).map((url, i) => (<a key={i} href={url.trim()} target="_blank" rel="noreferrer" style={{ color: "#2563EB", marginRight: "10px" }}>View File {i + 1}</a>))}</div>) : null}
+                              {filesMap[r.id] && (filesMap[r.id].length === 0 && !r.owndocs_urls && !r.clientdocs_urls ? <em>No file bytes saved - old request, only file name was saved. File will come from a new request.</em> : <ul>{filesMap[r.id].map((f) => (<li key={f.id}>{f.filename} {f.url ? (<a href={f.url} target="_blank" rel="noreferrer" style={{ marginLeft: "8px", color: "#2563EB" }}>View</a>) : null} <button type="button" onClick={() => downloadFile(f.id, f.filename, f.url)}>Download</button></li>))}</ul>)}
                             </div>
                             {allRevisions.filter((x) => x.request_id === r.id).map((rev) => (<p key={rev.id} className="pp-detail-rev"><b>Revision:</b> {rev.message} — {rev.status}</p>))}
                             <div className="pp-detail-actions">
@@ -260,7 +273,7 @@ export default function Admin() {
                           </div>
                         </td></tr>
                       )}
-                    </>
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
