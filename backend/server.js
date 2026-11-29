@@ -6,9 +6,47 @@ import jwt from "jsonwebtoken";
 import nodemailer from "nodemailer";
 import pkg from "pg";
 import crypto from "crypto";
+import multer from "multer";
+import { v2 as cloudinary } from "cloudinary";
 const { Pool } = pkg;
 
 dotenv.config();
+
+// Cloudinary Configuration
+const cloudinaryConfigured = Boolean(
+  process.env.CLOUDINARY_CLOUD_NAME &&
+  process.env.CLOUDINARY_API_KEY &&
+  process.env.CLOUDINARY_API_SECRET
+);
+
+if (cloudinaryConfigured) {
+  cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET,
+  });
+}
+
+// Multer Memory Storage
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 10 * 1024 * 1024,
+    files: 10,
+  },
+});
+
+// Helper - upload buffer to Cloudinary, return secure URL
+function uploadBufferToCloudinary(buffer, originalName) {
+  return new Promise((resolve, reject) => {
+    if (!cloudinaryConfigured) return reject(new Error("Cloudinary not configured"));
+    const stream = cloudinary.uploader.upload_stream(
+      { folder: "pitchpuffin", resource_type: "auto", public_id: `${Date.now()}-${originalName.replace(/[^a-zA-Z0-9.-]/g, "_")}` },
+      (err, result) => err ? reject(err) : resolve(result.secure_url)
+    );
+    stream.end(buffer);
+  });
+}
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: "10mb" }));
@@ -27,9 +65,9 @@ async function initDB() {
     await pool.query(`ALTER TABLE proposal_requests ADD COLUMN IF NOT EXISTS owndocs TEXT`);
     await pool.query(`ALTER TABLE proposal_requests ADD COLUMN IF NOT EXISTS clientdocs TEXT`);
     await pool.query(`ALTER TABLE proposal_requests ADD COLUMN IF NOT EXISTS projecttimeline TEXT`);
-    await pool.query(`CREATE TABLE IF NOT EXISTS proposal_files (id SERIAL PRIMARY KEY, request_id INTEGER, kind TEXT, filename TEXT, filetype TEXT, filedata TEXT, date TIMESTAMP DEFAULT NOW())`);
-    await pool.query(`CREATE TABLE IF NOT EXISTS revisions (id SERIAL PRIMARY KEY, request_id INTEGER, userid INTEGER, message TEXT, status TEXT DEFAULT 'RECEIVED', date TIMESTAMP DEFAULT NOW())`);
-    await pool.query(`ALTER TABLE proposal_requests ADD COLUMN IF NOT EXISTS revision_count INTEGER DEFAULT 0`);
+    await pool.query(`ALTER TABLE proposal_requests ADD COLUMN IF NOT EXISTS owndocs_urls TEXT`);
+    await pool.query(`ALTER TABLE proposal_requests ADD COLUMN IF NOT EXISTS clientdocs_urls TEXT`);
+    await pool.query(`ALTER TABLE proposal_requests ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW()`);
     console.log("Tables ready");
   } catch (e) { console.error("DB init failed:", e.message); }
 }
@@ -43,10 +81,7 @@ const auth = (req, res, next) => {
 };
 
 function getTransporter() {
-  return nodemailer.createTransport({
-    service: "gmail",
-    auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
-  });
+  return nodemailer.createTransport({ service: "gmail", auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS } });
 }
 
 app.post("/api/signup", async (req, res) => {
@@ -70,41 +105,31 @@ app.post("/api/login", async (req, res) => {
 });
 
 app.post("/api/request-proposal", auth, async (req, res) => {
+  const { yourName, yourEmail, clientName, projectTitle, projectDetails, budget, timeline, proposalNeededBy, projectTimeline, proposalSize, theme, tone, ownDocs, clientDocs, ownDocsUrls, clientDocsUrls } = req.body;
+  const proposalDeadline = proposalNeededBy || timeline || "";
+  const clientTimeline = projectTimeline || timeline || "";
   try {
-    const body = req.body || {};
-    const text = (v) => (v === undefined || v === null ? "" : String(v));
-    const listToText = (v) => {
-      if (Array.isArray(v)) return v.join(", ");
-      if (typeof v === "string") return v;
-      return "";
-    };
-    const yourName = text(body.yourName);
-    const yourEmail = text(body.yourEmail);
-    const clientName = text(body.clientName);
-    const projectTitle = text(body.projectTitle);
-    const projectDetails = text(body.projectDetails);
-    const budget = text(body.budget);
-    const timeline = text(body.timeline);
-    const proposalDeadline = text(body.proposalNeededBy || timeline);
-    const clientTimeline = text(body.projectTimeline || timeline);
-    const proposalSize = text(body.proposalSize) || "Medium 4-6 pages";
-    const theme = text(body.theme) || "Let PitchPuffin Decide";
-    const tone = text(body.tone) || "English";
-    const ownDocsText = listToText(body.ownDocs);
-    const clientDocsText = listToText(body.clientDocs);
-    if (!yourName || !yourEmail || !clientName || !projectTitle || !projectDetails) {
-      return res.status(400).json({ msg: "Missing required fields - Name, Email, Client, Title, Details are required" });
-    }
-    const r = await pool.query("INSERT INTO proposal_requests (userid, yourname, youremail, clientname, projecttitle, projectdetails, budget, timeline, proposalneededby, projecttimeline, proposalsize, theme, tone, owndocs, clientdocs, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'PENDING') RETURNING *", [req.user.id, yourName, yourEmail, clientName, projectTitle, projectDetails, budget, clientTimeline, proposalDeadline, clientTimeline, proposalSize, theme, tone, ownDocsText, clientDocsText]);
+    const r = await pool.query("INSERT INTO proposal_requests (userid, yourname, youremail, clientname, projecttitle, projectdetails, budget, timeline, proposalneededby, projecttimeline, proposalsize, theme, tone, owndocs, clientdocs, owndocs_urls, clientdocs_urls, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'PENDING') RETURNING *", [req.user.id, yourName, yourEmail, clientName, projectTitle, projectDetails, budget, clientTimeline, proposalDeadline, clientTimeline, proposalSize||"Medium 4-6 pages", theme||"Let PitchPuffin Decide", tone||"English", (ownDocs||[]).join(", "), (clientDocs||[]).join(", "), (ownDocsUrls||[]).join(", "), (clientDocsUrls||[]).join(", ")]);
     try {
-      const reqId = r.rows[0].id;
-      const bodyFiles = body || {};
-      for (const f of (bodyFiles.ownDocsFiles || [])) { if (f && f.data) await pool.query("INSERT INTO proposal_files (request_id, kind, filename, filetype, filedata) VALUES ($1,'OWN',$2,$3,$4)", [reqId, f.name || "file", f.type || "", f.data]); }
-      for (const f of (bodyFiles.clientDocsFiles || [])) { if (f && f.data) await pool.query("INSERT INTO proposal_files (request_id, kind, filename, filetype, filedata) VALUES ($1,'CLIENT',$2,$3,$4)", [reqId, f.name || "file", f.type || "", f.data]); }
-    } catch (fe) { console.error("File save failed:", fe.message); }
-    // Email removed - request only appears in Admin
+      const t = getTransporter();
+      await t.sendMail({ from: `"PitchPuffin" <${process.env.EMAIL_USER}>`, to: yourEmail, subject: "Request Received - We Will Send Your Proposal PDF Soon", text: `Hi ${yourName},\n\nWe received your proposal request for ${clientName} - ${projectTitle}.\n\nWe will email your professional PDF proposal by ${proposalDeadline}. Project Timeline for your client: ${clientTimeline}.\n\nThanks,\nPitchPuffin` });
+    } catch (e) { console.error("Confirmation email failed:", e.message); }
     res.json(r.rows[0]);
-  } catch (e) { console.error("REQUEST-PROPOSAL 500:", e.message); res.status(500).json({ msg: "Request failed - " + e.message }); }
+  } catch (e) { console.error(e.message); res.status(500).json({ msg: "Request failed" }); }
+});
+
+// Upload files to Cloudinary - frontend calls this before submit
+app.post("/api/upload", auth, upload.array("files", 10), async (req, res) => {
+  try {
+    if (!cloudinaryConfigured) return res.status(500).json({ msg: "Cloudinary not configured - add CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET in .env" });
+    if (!req.files || req.files.length === 0) return res.status(400).json({ msg: "No files" });
+    const files = [];
+    for (const f of req.files) {
+      const url = await uploadBufferToCloudinary(f.buffer, f.originalname);
+      files.push({ name: f.originalname, url });
+    }
+    res.json({ files });
+  } catch (e) { console.error("Upload failed:", e.message); res.status(500).json({ msg: "Upload failed - " + e.message }); }
 });
 
 app.get("/api/my-requests", auth, async (req, res) => {
@@ -119,8 +144,59 @@ app.get("/api/admin/requests", auth, async (req, res) => {
 
 app.patch("/api/admin/requests/:id", auth, async (req, res) => {
   const { status } = req.body;
-  await pool.query("UPDATE proposal_requests SET status=$1 WHERE id=$2", [status, req.params.id]);
+  await pool.query("UPDATE proposal_requests SET status=$1, updated_at=NOW() WHERE id=$2", [status, req.params.id]);
   res.json({ msg: "Updated" });
+});
+
+// DELETE - Admin can delete any request, User can delete own request
+// Admin files - return Cloudinary URLs as files list, so Admin attachment shows
+app.get("/api/admin/files/:id", auth, async (req, res) => {
+  try {
+    const r = await pool.query("SELECT owndocs, clientdocs, owndocs_urls, clientdocs_urls FROM proposal_requests WHERE id=$1", [req.params.id]);
+    if (!r.rows[0]) return res.json([]);
+    const p = r.rows[0];
+    const files = [];
+    const ownUrls = (p.owndocs_urls || "").split(",").map(s=>s.trim()).filter(Boolean);
+    const clientUrls = (p.clientdocs_urls || "").split(",").map(s=>s.trim()).filter(Boolean);
+    const ownNames = (p.owndocs || "").split(",").map(s=>s.trim()).filter(Boolean);
+    const clientNames = (p.clientdocs || "").split(",").map(s=>s.trim()).filter(Boolean);
+    ownUrls.forEach((url, i) => files.push({ id: `own-${i}`, filename: ownNames[i] || `Your Business File ${i+1}`, url, type: "own" }));
+    clientUrls.forEach((url, i) => files.push({ id: `client-${i}`, filename: clientNames[i] || `Client File ${i+1}`, url, type: "client" }));
+    res.json(files);
+  } catch (e) { console.error("Files failed:", e.message); res.json([]); }
+});
+
+// For Cloudinary files, download = redirect to Cloudinary URL
+app.get("/api/admin/files/download/:fileId", auth, async (req, res) => {
+  // fileId is like own-0 or client-0, need requestId via query ?requestId=
+  const requestId = req.query.requestId;
+  if (!requestId) return res.status(400).json({ msg: "requestId missing" });
+  const r = await pool.query("SELECT owndocs_urls, clientdocs_urls FROM proposal_requests WHERE id=$1", [requestId]);
+  if (!r.rows[0]) return res.status(404).json({ msg: "Not found" });
+  const p = r.rows[0];
+  const ownUrls = (p.owndocs_urls || "").split(",").map(s=>s.trim()).filter(Boolean);
+  const clientUrls = (p.clientdocs_urls || "").split(",").map(s=>s.trim()).filter(Boolean);
+  let url = null;
+  if (req.params.fileId.startsWith("own-")) { const idx = parseInt(req.params.fileId.split("-")[1]||"0"); url = ownUrls[idx]; }
+  if (req.params.fileId.startsWith("client-")) { const idx = parseInt(req.params.fileId.split("-")[1]||"0"); url = clientUrls[idx]; }
+  if (!url) return res.status(404).json({ msg: "File not found" });
+  res.redirect(url);
+});
+
+app.delete("/api/admin/requests/:id", auth, async (req, res) => {
+  try {
+    const r = await pool.query("DELETE FROM proposal_requests WHERE id=$1 RETURNING *", [req.params.id]);
+    if (!r.rows[0]) return res.status(404).json({ msg: "Request not found" });
+    res.json({ msg: "Deleted" });
+  } catch (e) { console.error("Delete failed:", e.message); res.status(500).json({ msg: "Delete failed - please try again." }); }
+});
+
+app.delete("/api/my-requests/:id", auth, async (req, res) => {
+  try {
+    const r = await pool.query("DELETE FROM proposal_requests WHERE id=$1 AND userid=$2 RETURNING *", [req.params.id, req.user.id]);
+    if (!r.rows[0]) return res.status(404).json({ msg: "Request not found" });
+    res.json({ msg: "Deleted" });
+  } catch (e) { console.error("Delete failed:", e.message); res.status(500).json({ msg: "Delete failed - please try again." }); }
 });
 
 app.post("/api/admin/send-proposal-pdf", auth, async (req, res) => {
@@ -130,29 +206,28 @@ app.post("/api/admin/send-proposal-pdf", auth, async (req, res) => {
   const p = r.rows[0];
   try {
     const attachments = pdfBase64 ? [{ filename: pdfFileName || "Proposal.pdf", content: Buffer.from(pdfBase64, "base64") }] : [];
-    const transporter = getTransporter();
-    await transporter.sendMail({ from: `"PitchPuffin" <${process.env.EMAIL_USER}>`, to: p.youremail, subject: `Your Proposal PDF - ${p.projecttitle} for ${p.clientname}`, attachments, text: `Hi ${p.yourname},\n\nYour professional proposal for ${p.clientname} - ${p.projecttitle} is ready.\n\nBudget: ${p.budget}\nProject Timeline: ${p.projecttimeline || p.timeline}\n\nPlease find your proposal PDF attached.\n\nThanks,\nPitchPuffin` });
-    await pool.query("UPDATE proposal_requests SET status='SENT' WHERE id=$1", [requestId]);
+    const t = getTransporter();
+    await t.sendMail({ from: `"PitchPuffin" <${process.env.EMAIL_USER}>`, to: p.youremail, subject: `Your Proposal PDF - ${p.projecttitle} for ${p.clientname}`, attachments, text: `Hi ${p.yourname},\n\nYour professional proposal for ${p.clientname} - ${p.projecttitle} is ready.\n\nBudget: ${p.budget}\nProject Timeline: ${p.projecttimeline || p.timeline}\n\nPlease find your proposal PDF attached.\n\nThanks,\nPitchPuffin` });
+    await pool.query("UPDATE proposal_requests SET status='SENT', updated_at=NOW() WHERE id=$1", [requestId]);
     res.json({ msg: "PDF proposal email sent" });
   } catch (e) { console.error("Send PDF failed:", e.message); res.status(500).json({ msg: "Email failed - " + e.message }); }
 });
 
 app.post("/api/payment/create-order", auth, async (req, res) => {
-  const { plan, currency, name, email, phone } = req.body;
+  const { plan, currency } = req.body;
   const pricesINR = { single: 499, pro: 1999, agency: 4999 };
   const pricesUSD = { single: 6, pro: 24, agency: 59 };
   const amount = currency === "USD" ? Math.round((pricesUSD[plan] || 6) * 83) : (pricesINR[plan] || 499);
   const txnid = `PP${Date.now()}`;
   const productinfo = plan === "single" ? "Single Proposal" : plan === "pro" ? "Monthly Pro" : "Agency";
-  const firstname = (name || "").trim() || "PitchPuffin User";
-  const userEmail = (email || "").trim() || "user@pitchpuffin.com";
-  const userPhone = (phone || "").trim() || "9999999999";
+  const firstname = "PitchPuffin User";
+  const email = "user@pitchpuffin.com";
   const key = process.env.PAYU_MERCHANT_KEY || "";
   const salt = process.env.PAYU_MERCHANT_SALT || "";
   if (!key || !salt) return res.status(500).json({ msg: "PayU keys missing in .env - Add PAYU_MERCHANT_KEY and PAYU_MERCHANT_SALT" });
-  const hashString = `${key}|${txnid}|${amount}|${productinfo}|${firstname}|${userEmail}|||||||||||${salt}`;
+  const hashString = `${key}|${txnid}|${amount}|${productinfo}|${firstname}|${email}|||||||||||${salt}`;
   const hash = crypto.createHash("sha512").update(hashString).digest("hex");
-  res.json({ txnid, amount, productinfo, firstname, email: userEmail, phone: userPhone, key, hash, surl: "http://localhost:5000/api/payment/success", furl: "http://localhost:5000/api/payment/failure", payuUrl: "https://test.payu.in/_payment" });
+  res.json({ txnid, amount, productinfo, firstname, email, phone: "9999999999", key, hash, surl: "http://localhost:5000/api/payment/success", furl: "http://localhost:5000/api/payment/failure", payuUrl: "https://test.payu.in/_payment" });
 });
 
 app.post("/api/payment/verify", auth, async (req, res) => {
@@ -174,8 +249,11 @@ app.post("/api/forgot-password", async (req, res) => {
   if (!r.rows[0]) return res.status(400).json({ msg: "Email not found" });
   const resetToken = jwt.sign({ id: r.rows[0].id }, process.env.JWT_SECRET, { expiresIn: "15m" });
   const resetLink = `http://localhost:5173/reset?token=${resetToken}`;
-  // Email removed - no reset email is sent. Admin handles password reset.
-  res.json({ msg: "Password reset is handled by Admin - email removed" });
+  try {
+    const t = getTransporter();
+    await t.sendMail({ from: `"PitchPuffin" <${process.env.EMAIL_USER}>`, to: email, subject: "Reset Your PitchPuffin Password", text: `Click here to reset: ${resetLink}` });
+    res.json({ msg: "Reset email sent" });
+  } catch (e) { res.status(500).json({ msg: "Email failed - Check EMAIL_PASS" }); }
 });
 
 app.post("/api/reset-password", async (req, res) => {
@@ -199,100 +277,36 @@ app.post("/api/review", auth, async (req, res) => {
   } catch (e) { console.error(e.message); res.status(500).json({ msg: "Review failed" }); }
 });
 
+app.get("/api/admin/revisions", auth, async (req, res) => {
+  try {
+    await pool.query(`CREATE TABLE IF NOT EXISTS revisions (id SERIAL PRIMARY KEY, request_id INTEGER, projecttitle TEXT, clientname TEXT, yourname TEXT, youremail TEXT, message TEXT, status TEXT DEFAULT 'RECEIVED', date TIMESTAMP DEFAULT NOW())`);
+    const r = await pool.query("SELECT * FROM revisions ORDER BY date DESC");
+    res.json(r.rows);
+  } catch { res.json([]); }
+});
+app.patch("/api/admin/revisions/:id", auth, async (req, res) => {
+  try { await pool.query("UPDATE revisions SET status=$1 WHERE id=$2", [req.body.status || "DONE", req.params.id]); res.json({ msg: "Updated" }); } catch { res.json({ msg: "Updated" }); }
+});
+app.post("/api/revision", auth, async (req, res) => {
+  try {
+    await pool.query(`CREATE TABLE IF NOT EXISTS revisions (id SERIAL PRIMARY KEY, request_id INTEGER, projecttitle TEXT, clientname TEXT, yourname TEXT, youremail TEXT, message TEXT, status TEXT DEFAULT 'RECEIVED', date TIMESTAMP DEFAULT NOW())`);
+    const { requestId, message } = req.body;
+    const pr = await pool.query("SELECT * FROM proposal_requests WHERE id=$1", [requestId]);
+    const p = pr.rows[0] || {};
+    await pool.query("INSERT INTO revisions (request_id, projecttitle, clientname, yourname, youremail, message, status) VALUES ($1,$2,$3,$4,$5,$6,'RECEIVED')", [requestId, p.projecttitle||"", p.clientname||"", p.yourname||"", p.youremail||"", message||""]);
+    await pool.query("UPDATE proposal_requests SET status='REVISION', updated_at=NOW() WHERE id=$1", [requestId]);
+    res.json({ msg: "Revision saved" });
+  } catch (e) { res.status(500).json({ msg: "Revision failed" }); }
+});
+app.get("/api/my-revisions", auth, async (req, res) => {
+  try { const r = await pool.query("SELECT * FROM revisions WHERE request_id IN (SELECT id FROM proposal_requests WHERE userid=$1) ORDER BY date DESC", [req.user.id]); res.json(r.rows); } catch { res.json([]); }
+});
+
 app.get("/api/public-reviews", async (req, res) => {
   try {
     const r = await pool.query("SELECT yourname, projecttitle, review_rating, review_comment FROM proposal_requests WHERE review_rating IS NOT NULL AND review_approved = TRUE ORDER BY date DESC LIMIT 9");
     res.json(r.rows);
   } catch { res.json([]); }
-});
-
-// Revision and files - for Dashboard revision and Admin PDF download
-app.post("/api/revision", auth, async (req, res) => {
-  try {
-    const { requestId, message } = req.body || {};
-    if (!requestId || !message) return res.status(400).json({ msg: "Revision message is required" });
-    const check = await pool.query("SELECT * FROM proposal_requests WHERE id=$1 AND userid=$2", [requestId, req.user.id]);
-    if (!check.rows[0]) return res.status(404).json({ msg: "Request not found" });
-    const rev = await pool.query("INSERT INTO revisions (request_id, userid, message, status) VALUES ($1,$2,$3,'RECEIVED') RETURNING *", [requestId, req.user.id, message]);
-    await pool.query("UPDATE proposal_requests SET status='REVISION', revision_count = COALESCE(revision_count,0)+1 WHERE id=$1", [requestId]);
-    res.json(rev.rows[0]);
-  } catch (e) { console.error("REVISION 500:", e.message); res.status(500).json({ msg: "Revision failed - " + e.message }); }
-});
-
-app.get("/api/my-revisions", auth, async (req, res) => {
-  try {
-    const r = await pool.query("SELECT revisions.*, proposal_requests.projecttitle, proposal_requests.clientname FROM revisions JOIN proposal_requests ON revisions.request_id = proposal_requests.id WHERE revisions.userid=$1 ORDER BY revisions.date DESC", [req.user.id]);
-    res.json(r.rows);
-  } catch (e) { res.json([]); }
-});
-
-app.get("/api/admin/revisions", auth, async (req, res) => {
-  try {
-    const r = await pool.query("SELECT revisions.*, proposal_requests.projecttitle, proposal_requests.clientname, proposal_requests.yourname, proposal_requests.youremail FROM revisions JOIN proposal_requests ON revisions.request_id = proposal_requests.id ORDER BY revisions.date DESC");
-    res.json(r.rows);
-  } catch (e) { res.json([]); }
-});
-
-app.patch("/api/admin/revisions/:id", auth, async (req, res) => {
-  try {
-    const { status } = req.body || {};
-    await pool.query("UPDATE revisions SET status=$1 WHERE id=$2", [status || "DONE", req.params.id]);
-    res.json({ msg: "Revision updated" });
-  } catch (e) { res.status(500).json({ msg: "Revision update failed" }); }
-});
-
-app.get("/api/admin/files/:requestId", auth, async (req, res) => {
-  try {
-    const r = await pool.query("SELECT id, kind, filename, filetype FROM proposal_files WHERE request_id=$1 ORDER BY date", [req.params.requestId]);
-    res.json(r.rows);
-  } catch (e) { res.json([]); }
-});
-
-app.get("/api/admin/files/download/:fileId", auth, async (req, res) => {
-  try {
-    const r = await pool.query("SELECT * FROM proposal_files WHERE id=$1", [req.params.fileId]);
-    if (!r.rows[0]) return res.status(404).json({ msg: "File not found" });
-    const f = r.rows[0];
-    res.setHeader("Content-Type", f.filetype || "application/octet-stream");
-    res.setHeader("Content-Disposition", `attachment; filename="${f.filename}"`);
-    res.send(Buffer.from(f.filedata || "", "base64"));
-  } catch (e) { res.status(500).json({ msg: "Download failed" }); }
-});
-
-
-// Delete a proposal request - also deletes its files and revisions
-app.delete("/api/admin/requests/:id", auth, async (req, res) => {
-  try {
-    const id = req.params.id;
-    await pool.query("DELETE FROM proposal_files WHERE request_id=$1", [id]);
-    await pool.query("DELETE FROM revisions WHERE request_id=$1", [id]);
-    const r = await pool.query("DELETE FROM proposal_requests WHERE id=$1 RETURNING id", [id]);
-    if (!r.rows[0]) return res.status(404).json({ msg: "Request not found" });
-    res.json({ msg: "Request deleted" });
-  } catch (e) {
-    console.error("DELETE REQUEST 500:", e.message);
-    res.status(500).json({ msg: "Delete failed - " + e.message });
-  }
-});
-
-app.delete("/api/admin/revisions/:id", auth, async (req, res) => {
-  try {
-    const r = await pool.query("DELETE FROM revisions WHERE id=$1 RETURNING id", [req.params.id]);
-    if (!r.rows[0]) return res.status(404).json({ msg: "Revision not found" });
-    res.json({ msg: "Revision deleted" });
-  } catch (e) {
-    res.status(500).json({ msg: "Delete failed - " + e.message });
-  }
-});
-
-app.delete("/api/admin/files/:fileId", auth, async (req, res) => {
-  try {
-    const r = await pool.query("DELETE FROM proposal_files WHERE id=$1 RETURNING id", [req.params.fileId]);
-    if (!r.rows[0]) return res.status(404).json({ msg: "File not found" });
-    res.json({ msg: "File deleted" });
-  } catch (e) {
-    res.status(500).json({ msg: "Delete failed - " + e.message });
-  }
 });
 
 const PORT = process.env.PORT || 5000;
