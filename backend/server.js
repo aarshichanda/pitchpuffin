@@ -230,9 +230,10 @@ app.post("/api/payment/create-order", async (req, res) => {
   if (!key || !salt) return res.status(500).json({ msg: "PayU keys missing in .env - Add PAYU_MERCHANT_KEY and PAYU_MERCHANT_SALT" });
   const hashString = `${key}|${txnid}|${amount}|${productinfo}|${firstname}|${email}|||||||||||${salt}`;
   const hash = crypto.createHash("sha512").update(hashString).digest("hex");
-  const baseUrl = process.env.PAYU_BASE_URL || "https://test.payu.in/_payment";
+  const rawBase = process.env.PAYU_BASE_URL || "https://test.payu.in";
+  const payuUrl = rawBase.endsWith("/_payment") ? rawBase : rawBase.replace(/\/$/, "") + "/_payment";
   const frontendUrl = process.env.FRONTEND_URL || "https://pitchpuffin.vercel.app";
-  res.json({ txnid, amount, productinfo, firstname, email, phone, key, hash, surl: `${frontendUrl}/payment-success`, furl: `${frontendUrl}/payment-failed`, payuUrl: baseUrl });
+  res.json({ txnid, amount, productinfo, firstname, email, phone, key, hash, surl: `${frontendUrl}/payment-success`, furl: `${frontendUrl}/payment-failed`, payuUrl });
 });
 
 app.post("/api/payment/verify", auth, async (req, res) => {
