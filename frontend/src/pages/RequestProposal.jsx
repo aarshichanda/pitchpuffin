@@ -85,23 +85,17 @@ export default function RequestProposal() {
         reader.readAsDataURL(file);
       });
       // Upload to Cloudinary first - get URLs, DB keeps only URLs
-      // If Cloudinary is not configured on the server, skip upload gracefully and proceed without file URLs
       const uploadFiles = async (files) => {
         if (!files.length) return { names: [], urls: [] };
         const fd = new FormData();
         files.forEach(f => fd.append("files", f));
-        try {
-          const up = await fetch(`${apiUrl}/api/upload`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: fd });
-          if (!up.ok) {
-            console.warn("File upload failed, continuing without attachments");
-            return { names: files.map(f => f.name), urls: [] };
-          }
-          const d = await up.json();
-          return { names: (d.files||[]).map(x=>x.name), urls: (d.files||[]).map(x=>x.url) };
-        } catch {
-          console.warn("File upload error, continuing without attachments");
-          return { names: files.map(f => f.name), urls: [] };
+        const up = await fetch(`${apiUrl}/api/upload`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: fd });
+        if (!up.ok) {
+          const d = await up.json().catch(() => ({}));
+          throw new Error(d.msg || `Upload failed (${up.status})`);
         }
+        const d = await up.json();
+        return { names: (d.files||[]).map(x=>x.name), urls: (d.files||[]).map(x=>x.url) };
       };
       const ownUp = await uploadFiles(ownFiles);
       const clientUp = await uploadFiles(clientFiles);
