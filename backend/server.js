@@ -260,7 +260,9 @@ app.post("/api/payment/create-order", async (req, res) => {
   const hash = crypto.createHash("sha512").update(hashString).digest("hex");
   const rawBase = process.env.PAYU_BASE_URL || "https://test.payu.in";
   const payuUrl = rawBase.endsWith("/_payment") ? rawBase : rawBase.replace(/\/$/, "") + "/_payment";
+  const backendUrl = process.env.BACKEND_URL || "https://pitchpuffin-1.onrender.com";
   const frontendUrl = process.env.FRONTEND_URL || "https://pitchpuffin.vercel.app";
+res.json({ txnid, amount, productinfo, firstname, email, phone, key, hash, surl: `${backendUrl}/api/payment/success`, furl: `${backendUrl}/api/payment/failure`, payuUrl });
   res.json({ txnid, amount, productinfo, firstname, email, phone, key, hash, surl: `${frontendUrl}/payment-success`, furl: `${frontendUrl}/payment-failed`, payuUrl });
 });
 
