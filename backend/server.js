@@ -213,21 +213,26 @@ app.post("/api/admin/send-proposal-pdf", auth, async (req, res) => {
   } catch (e) { console.error("Send PDF failed:", e.message); res.status(500).json({ msg: "Email failed - " + e.message }); }
 });
 
-app.post("/api/payment/create-order", auth, async (req, res) => {
-  const { plan, currency } = req.body;
+// Payment is PUBLIC - anyone can fill name/email/phone and pay, no login needed
+// FIX: removed auth middleware which caused 401 Invalid token on live site when user was not logged in
+app.post("/api/payment/create-order", async (req, res) => {
+  const { plan, currency, firstname: bodyFirstname, email: bodyEmail, phone: bodyPhone } = req.body;
   const pricesINR = { single: 499, pro: 1999, agency: 4999 };
   const pricesUSD = { single: 6, pro: 24, agency: 59 };
   const amount = currency === "USD" ? Math.round((pricesUSD[plan] || 6) * 83) : (pricesINR[plan] || 499);
   const txnid = `PP${Date.now()}`;
   const productinfo = plan === "single" ? "Single Proposal" : plan === "pro" ? "Monthly Pro" : "Agency";
-  const firstname = "PitchPuffin User";
-  const email = "user@pitchpuffin.com";
-  const key = process.env.PAYU_MERCHANT_KEY || "";
-  const salt = process.env.PAYU_MERCHANT_SALT || "";
+  const firstname = bodyFirstname || "PitchPuffin User";
+  const email = bodyEmail || "user@pitchpuffin.com";
+  const phone = bodyPhone || "9999999999";
+  const key = process.env.PAYU_MERCHANT_KEY || process.env.PAYU_KEY || "";
+  const salt = process.env.PAYU_MERCHANT_SALT || process.env.PAYU_SALT || "";
   if (!key || !salt) return res.status(500).json({ msg: "PayU keys missing in .env - Add PAYU_MERCHANT_KEY and PAYU_MERCHANT_SALT" });
   const hashString = `${key}|${txnid}|${amount}|${productinfo}|${firstname}|${email}|||||||||||${salt}`;
   const hash = crypto.createHash("sha512").update(hashString).digest("hex");
-  res.json({ txnid, amount, productinfo, firstname, email, phone: "9999999999", key, hash, surl: "http://localhost:5000/api/payment/success", furl: "http://localhost:5000/api/payment/failure", payuUrl: "https://test.payu.in/_payment" });
+  const baseUrl = process.env.PAYU_BASE_URL || "https://test.payu.in/_payment";
+  const frontendUrl = process.env.FRONTEND_URL || "https://pitchpuffin.vercel.app";
+  res.json({ txnid, amount, productinfo, firstname, email, phone, key, hash, surl: `${frontendUrl}/payment-success`, furl: `${frontendUrl}/payment-failed`, payuUrl: baseUrl });
 });
 
 app.post("/api/payment/verify", auth, async (req, res) => {
@@ -236,8 +241,8 @@ app.post("/api/payment/verify", auth, async (req, res) => {
   return res.status(400).json({ msg: "Payment failed" });
 });
 
-app.post("/api/payment/success", async (req, res) => { res.redirect("http://localhost:5173/payment-success"); });
-app.post("/api/payment/failure", async (req, res) => { res.redirect("http://localhost:5173/payment-failed"); });
+app.post("/api/payment/success", async (req, res) => { res.redirect((process.env.FRONTEND_URL || "https://pitchpuffin.vercel.app") + "/payment-success"); });
+app.post("/api/payment/failure", async (req, res) => { res.redirect((process.env.FRONTEND_URL || "https://pitchpuffin.vercel.app") + "/payment-failed"); });
 
 app.post("/api/payment/stripe-checkout", auth, async (req, res) => {
   res.json({ msg: "Stripe checkout coming soon - Add STRIPE_SECRET_KEY in .env to enable", currency: "USD" });
