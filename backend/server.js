@@ -143,7 +143,7 @@ app.post("/api/request-proposal", auth, async (req, res) => {
       await t.sendMail({ from: `"PitchPuffin" <${process.env.EMAIL_USER}>`, to: emailToUse, subject: "Request Received - We Will Send Your Proposal PDF Soon", text: `Hi ${yourName},\n\nWe received your proposal request for ${clientName} - ${projectTitle}.\n\nWe will email your professional PDF proposal by ${proposalDeadline}. Project Timeline for your client: ${clientTimeline}.\n\nThanks,\nPitchPuffin` });
     } catch (e) { console.error("Confirmation email failed:", e.message); }
     res.json({ ...r.rows[0], msg: "Proposal Submitted. We will send your PDF soon." });
-  } catch (e) { console.error(e.message); res.status(500).json({ msg: "Request failed" }); }
+  } catch (e) { console.error("Request-proposal failed:", e.message, e.stack); res.status(500).json({ msg: "Request failed - " + e.message }); }
 });
 
 // Upload files to Cloudinary
