@@ -12,7 +12,7 @@ const { Pool } = pkg;
 
 dotenv.config();
 
-// Cloudinary Configuration
+// Cloudinary configuration
 const cloudinaryConfigured = Boolean(
   process.env.CLOUDINARY_CLOUD_NAME &&
   process.env.CLOUDINARY_API_KEY &&
@@ -27,7 +27,7 @@ if (cloudinaryConfigured) {
   });
 }
 
-// Multer Memory Storage
+// Multer memory storage
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
@@ -36,7 +36,7 @@ const upload = multer({
   },
 });
 
-// Helper - upload buffer to Cloudinary, return secure URL
+// Upload buffer to Cloudinary, return secure URL
 function uploadBufferToCloudinary(buffer, originalName) {
   return new Promise((resolve, reject) => {
     if (!cloudinaryConfigured) return reject(new Error("Cloudinary not configured"));
@@ -109,16 +109,23 @@ app.post("/api/request-proposal", auth, async (req, res) => {
   const proposalDeadline = proposalNeededBy || timeline || "";
   const clientTimeline = projectTimeline || timeline || "";
   try {
-    const r = await pool.query("INSERT INTO proposal_requests (userid, yourname, youremail, clientname, projecttitle, projectdetails, budget, timeline, proposalneededby, projecttimeline, proposalsize, theme, tone, owndocs, clientdocs, owndocs_urls, clientdocs_urls, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'PENDING') RETURNING *", [req.user.id, yourName, yourEmail, clientName, projectTitle, projectDetails, budget, clientTimeline, proposalDeadline, clientTimeline, proposalSize||"Medium 4-6 pages", theme||"Let PitchPuffin Decide", tone||"English", (ownDocs||[]).join(", "), (clientDocs||[]).join(", "), (ownDocsUrls||[]).join(", "), (clientDocsUrls||[]).join(", ")]);
+    let emailToUse = yourEmail;
+    try {
+      const u = await pool.query("SELECT email FROM users WHERE id=$1", [req.user.id]);
+      if (u.rows[0] && u.rows[0].email) emailToUse = u.rows[0].email;
+    } catch {}
+    const normalizeNames = (arr) => (arr || []).map((x) => typeof x === "string" ? x : (x && x.name) || "").filter(Boolean).join(", ");
+    const normalizeUrls = (arr) => (arr || []).map((x) => typeof x === "string" ? x : (x && x.url) || "").filter(Boolean).join(", ");
+    const r = await pool.query("INSERT INTO proposal_requests (userid, yourname, youremail, clientname, projecttitle, projectdetails, budget, timeline, proposalneededby, projecttimeline, proposalsize, theme, tone, owndocs, clientdocs, owndocs_urls, clientdocs_urls, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'PENDING') RETURNING *", [req.user.id, yourName, emailToUse, clientName, projectTitle, projectDetails, budget, clientTimeline, proposalDeadline, clientTimeline, proposalSize||"Medium 4-6 pages", theme||"Let PitchPuffin Decide", tone||"English", normalizeNames(ownDocs), normalizeNames(clientDocs), normalizeUrls(ownDocsUrls), normalizeUrls(clientDocsUrls)]);
     try {
       const t = getTransporter();
-      await t.sendMail({ from: `"PitchPuffin" <${process.env.EMAIL_USER}>`, to: yourEmail, subject: "Request Received - We Will Send Your Proposal PDF Soon", text: `Hi ${yourName},\n\nWe received your proposal request for ${clientName} - ${projectTitle}.\n\nWe will email your professional PDF proposal by ${proposalDeadline}. Project Timeline for your client: ${clientTimeline}.\n\nThanks,\nPitchPuffin` });
+      await t.sendMail({ from: `"PitchPuffin" <${process.env.EMAIL_USER}>`, to: emailToUse, subject: "Request Received - We Will Send Your Proposal PDF Soon", text: `Hi ${yourName},\n\nWe received your proposal request for ${clientName} - ${projectTitle}.\n\nWe will email your professional PDF proposal by ${proposalDeadline}. Project Timeline for your client: ${clientTimeline}.\n\nThanks,\nPitchPuffin` });
     } catch (e) { console.error("Confirmation email failed:", e.message); }
-    res.json(r.rows[0]);
+    res.json({ ...r.rows[0], msg: "Proposal Submitted. We will send your PDF soon." });
   } catch (e) { console.error(e.message); res.status(500).json({ msg: "Request failed" }); }
 });
 
-// Upload files to Cloudinary - frontend calls this before submit
+// Upload files to Cloudinary
 app.post("/api/upload", auth, upload.array("files", 10), async (req, res) => {
   try {
     if (!cloudinaryConfigured) return res.status(500).json({ msg: "Cloudinary not configured - add CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET in .env" });
@@ -148,16 +155,21 @@ app.patch("/api/admin/requests/:id", auth, async (req, res) => {
   res.json({ msg: "Updated" });
 });
 
-// DELETE - Admin can delete any request, User can delete own request
-// Admin files - return Cloudinary URLs as files list, so Admin attachment shows
+// Delete request
+// Admin files - return Cloudinary URLs as file list
 app.get("/api/admin/files/:id", auth, async (req, res) => {
   try {
     const r = await pool.query("SELECT owndocs, clientdocs, owndocs_urls, clientdocs_urls FROM proposal_requests WHERE id=$1", [req.params.id]);
     if (!r.rows[0]) return res.json([]);
     const p = r.rows[0];
     const files = [];
-    const ownUrls = (p.owndocs_urls || "").split(",").map(s=>s.trim()).filter(Boolean);
-    const clientUrls = (p.clientdocs_urls || "").split(",").map(s=>s.trim()).filter(Boolean);
+    const parseUrls = (val) => {
+      if (!val) return [];
+      try { const parsed = JSON.parse(val); if (Array.isArray(parsed)) return parsed.map((x) => typeof x === "string" ? x : x.url).filter(Boolean); } catch {}
+      return String(val).split(",").map((s) => s.trim()).filter(Boolean);
+    };
+    const ownUrls = parseUrls(p.owndocs_urls);
+    const clientUrls = parseUrls(p.clientdocs_urls);
     const ownNames = (p.owndocs || "").split(",").map(s=>s.trim()).filter(Boolean);
     const clientNames = (p.clientdocs || "").split(",").map(s=>s.trim()).filter(Boolean);
     ownUrls.forEach((url, i) => files.push({ id: `own-${i}`, filename: ownNames[i] || `Your Business File ${i+1}`, url, type: "own" }));
@@ -166,9 +178,9 @@ app.get("/api/admin/files/:id", auth, async (req, res) => {
   } catch (e) { console.error("Files failed:", e.message); res.json([]); }
 });
 
-// For Cloudinary files, download = redirect to Cloudinary URL
+// Download Cloudinary file - redirect to Cloudinary URL
 app.get("/api/admin/files/download/:fileId", auth, async (req, res) => {
-  // fileId is like own-0 or client-0, need requestId via query ?requestId=
+  // fileId format: own-0 or client-0, requestId via query
   const requestId = req.query.requestId;
   if (!requestId) return res.status(400).json({ msg: "requestId missing" });
   const r = await pool.query("SELECT owndocs_urls, clientdocs_urls FROM proposal_requests WHERE id=$1", [requestId]);
@@ -213,8 +225,7 @@ app.post("/api/admin/send-proposal-pdf", auth, async (req, res) => {
   } catch (e) { console.error("Send PDF failed:", e.message); res.status(500).json({ msg: "Email failed - " + e.message }); }
 });
 
-// Payment is PUBLIC - anyone can fill name/email/phone and pay, no login needed
-// FIX: removed auth middleware which caused 401 Invalid token on live site when user was not logged in
+// Payment is public - no login required
 app.post("/api/payment/create-order", async (req, res) => {
   const { plan, currency, firstname: bodyFirstname, email: bodyEmail, phone: bodyPhone } = req.body;
   const pricesINR = { single: 499, pro: 1999, agency: 4999 };
