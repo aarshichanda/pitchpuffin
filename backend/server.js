@@ -81,9 +81,16 @@ const auth = (req, res, next) => {
 };
 
 function getTransporter() {
-  // Gmail App Password in Render is often pasted with spaces - "abcd efgh ijkl mnop" fails, must strip spaces
   const pass = (process.env.EMAIL_PASS || "").replace(/\s+/g, "");
-  return nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, pool: true, maxConnections: 1, auth: { user: process.env.EMAIL_USER, pass: (process.env.EMAIL_PASS || "").replace(/\s/g, "") }, connectionTimeout: 60000, greetingTimeout: 30000, socketTimeout: 60000 });
+  return nodemailer.createTransport({
+    host: process.env.EMAIL_HOST || "smtp.titan.email",
+    port: 465,
+    secure: true,
+    auth: { user: process.env.EMAIL_USER, pass: pass },
+    connectionTimeout: 60000,
+    greetingTimeout: 30000,
+    socketTimeout: 60000
+  });
 }
 
 app.post("/api/signup", async (req, res) => {
@@ -97,13 +104,18 @@ app.post("/api/signup", async (req, res) => {
 });
 
 app.post("/api/login", async (req, res) => {
-  const { email, password } = req.body;
-  const r = await pool.query("SELECT * FROM users WHERE email=$1", [email]);
-  if (!r.rows[0]) return res.status(400).json({ msg: "User not found" });
-  const ok = await bcrypt.compare(password, r.rows[0].password);
-  if (!ok) return res.status(400).json({ msg: "Wrong password" });
-  const token = jwt.sign({ id: r.rows[0].id }, process.env.JWT_SECRET);
-  res.json({ token, user: { name: r.rows[0].name, email } });
+  try {
+    const { email, password } = req.body;
+    const r = await pool.query("SELECT * FROM users WHERE email=$1", [email]);
+    if (!r.rows[0]) return res.status(400).json({ msg: "User not found" });
+    const ok = await bcrypt.compare(password, r.rows[0].password);
+    if (!ok) return res.status(400).json({ msg: "Wrong password" });
+    const token = jwt.sign({ id: r.rows[0].id }, process.env.JWT_SECRET);
+    res.json({ token, user: { name: r.rows[0].name, email } });
+  } catch (e) {
+    console.error("Login failed:", e.message);
+    res.status(500).json({ msg: "Server error. Please try again." });
+  }
 });
 
 app.post("/api/request-proposal", auth, async (req, res) => {
@@ -182,7 +194,6 @@ app.get("/api/admin/files/:id", auth, async (req, res) => {
 
 // Download Cloudinary file - redirect to Cloudinary URL
 app.get("/api/admin/files/download/:fileId", auth, async (req, res) => {
-  // fileId format: own-0 or client-0, requestId via query
   const requestId = req.query.requestId;
   if (!requestId) return res.status(400).json({ msg: "requestId missing" });
   const r = await pool.query("SELECT owndocs_urls, clientdocs_urls FROM proposal_requests WHERE id=$1", [requestId]);
@@ -260,9 +271,7 @@ app.post("/api/payment/create-order", async (req, res) => {
   const hash = crypto.createHash("sha512").update(hashString).digest("hex");
   const rawBase = process.env.PAYU_BASE_URL || "https://test.payu.in";
   const payuUrl = rawBase.endsWith("/_payment") ? rawBase : rawBase.replace(/\/$/, "") + "/_payment";
-  const backendUrl = process.env.BACKEND_URL || "https://pitchpuffin-1.onrender.com";
   const frontendUrl = process.env.FRONTEND_URL || "https://pitchpuffin.vercel.app";
-res.json({ txnid, amount, productinfo, firstname, email, phone, key, hash, surl: `${backendUrl}/api/payment/success`, furl: `${backendUrl}/api/payment/failure`, payuUrl });
   res.json({ txnid, amount, productinfo, firstname, email, phone, key, hash, surl: `${frontendUrl}/payment-success`, furl: `${frontendUrl}/payment-failed`, payuUrl });
 });
 
@@ -284,7 +293,8 @@ app.post("/api/forgot-password", async (req, res) => {
   const r = await pool.query("SELECT * FROM users WHERE email=$1", [email]);
   if (!r.rows[0]) return res.status(400).json({ msg: "Email not found" });
   const resetToken = jwt.sign({ id: r.rows[0].id }, process.env.JWT_SECRET, { expiresIn: "15m" });
-  const resetLink = `http://localhost:5173/reset?token=${resetToken}`;
+  const frontendUrl = (process.env.FRONTEND_URL || "https://pitchpuffin.vercel.app").replace(/\/$/, "");
+  const resetLink = `${frontendUrl}/reset?token=${resetToken}`;
   try {
     const t = getTransporter();
     await t.sendMail({ from: `"PitchPuffin" <${process.env.EMAIL_USER}>`, to: email, subject: "Reset Your PitchPuffin Password", text: `Click here to reset: ${resetLink}` });
