@@ -12,6 +12,7 @@ import Payment from "./pages/Payment";
 import PaymentSuccess from "./pages/PaymentSuccess";
 import PaymentFailed from "./pages/PaymentFailed";
 import Chatbot from "./pages/Chatbot";
+import ResetPassword from "./pages/ResetPassword";
 
 export default function App() {
   return (
@@ -29,7 +30,7 @@ export default function App() {
         <Route path="/payment" element={<Payment />} />
         <Route path="/payment-success" element={<PaymentSuccess />} />
         <Route path="/payment-failed" element={<PaymentFailed />} />
-        
+        <Route path="/reset" element={<ResetPassword />} />
       </Routes>
       <Chatbot />
     </BrowserRouter>
