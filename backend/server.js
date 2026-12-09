@@ -80,7 +80,32 @@ const auth = (req, res, next) => {
   catch { res.status(401).json({ msg: "Invalid token" }); }
 };
 
+// When EMAIL_RELAY_URL is set (on Render, whose free plan blocks SMTP ports), mail is sent over HTTPS
+// to the Vercel function frontend/api/send-email.js. Leave it unset locally to send directly via SMTP.
 function getTransporter() {
+  const url = process.env.EMAIL_RELAY_URL;
+  if (!url) return getSmtpTransporter();
+  return {
+    async sendMail({ to, subject, text, html, attachments }) {
+      const body = {
+        to, subject, text, html,
+        fromName: "PitchPuffin",
+        attachments: (attachments || []).map(a => ({ filename: a.filename, content: Buffer.from(a.content).toString("base64") })),
+      };
+      const r = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-relay-secret": process.env.EMAIL_RELAY_SECRET || "" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(70000),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(`Email relay: ${d.error || `HTTP ${r.status}`}`);
+      return d;
+    },
+  };
+}
+
+function getSmtpTransporter() {
   const pass = (process.env.EMAIL_PASS || "").replace(/\s+/g, "");
   return nodemailer.createTransport({
     host: process.env.EMAIL_HOST || "smtp.titan.email",
@@ -299,8 +324,12 @@ app.post("/api/forgot-password", async (req, res) => {
     const t = getTransporter();
     await t.sendMail({ from: `"PitchPuffin" <${process.env.EMAIL_USER}>`, to: email, subject: "Reset Your PitchPuffin Password", text: `Click here to reset: ${resetLink}` });
     res.json({ msg: "Reset email sent" });
-  } catch (e) { res.status(500).json({ msg: "Email failed - Check EMAIL_PASS" }); }
+  } catch (e) {
+    console.error("Forgot password email failed:", e.message);
+    res.status(500).json({ msg: "Email failed - " + e.message });
+  }
 });
+  
 
 app.post("/api/reset-password", async (req, res) => {
   const { token, newPassword } = req.body;
