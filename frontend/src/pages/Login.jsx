@@ -37,17 +37,6 @@ export default function Login() {
     }
   };
 
-  const handleForgot = async () => {
-    if (!email) { alert("Please enter your email first"); return; }
-    try {
-      const res = await fetch(`${API}/api/forgot-password`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) });
-      const d = await res.json().catch(() => ({}));
-      alert(d.msg || "If this email exists, a reset link has been sent.");
-    } catch {
-      alert("Cannot reach the server. Please try again in 30 seconds.");
-    }
-  };
-
   return (
     <div>
       <div className="navbar"><div className="logo"><img src={penguin} alt="PitchPuffin" className="logo-img" /> PitchPuffin</div><button className="btn-outline" onClick={() => navigate("/")}>Back to Home</button></div>
@@ -61,7 +50,7 @@ export default function Login() {
         </div>
         {error && <p style={{ color: "red" }}>{error}</p>}
         <button onClick={handleLogin} className="btn-primary" disabled={loading} style={{ width: "100%", padding: "14px" }}>{loading ? "Logging in... (server may take a few seconds to wake up)" : "Login"}</button>
-        <p onClick={handleForgot} style={{ color: "#FF6B4A", cursor: "pointer", fontWeight: "700" }}>Forgot Password?</p>
+        <p onClick={() => navigate("/forgot-password")} style={{ color: "#FF6B4A", cursor: "pointer", fontWeight: "700" }}>Forgot Password?</p>
         <p>New here? <Link to="/signup" style={{ color: "#FF6B4A", fontWeight: "700" }}>Create an account</Link></p>
       </div>
     </div>
